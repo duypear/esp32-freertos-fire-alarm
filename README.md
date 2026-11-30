@@ -73,7 +73,7 @@ The emergency-button ISR submits an event using an ISR-safe queue API. The contr
 ## Project Structure
 
 ```text
-fire_alarm_RTOS/
+esp32-freertos-fire-alarm/
 ├── images/
 │   ├── hardware-schematic.png
 │   ├── system-flowchart.png

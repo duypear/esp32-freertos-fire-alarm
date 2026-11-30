@@ -4,10 +4,10 @@
 #include "config.h"
 #include "esp_err.h"
 
-// Khởi tạo I2C và màn hình SSD1306
+/* Initialize I2C master and SSD1306 OLED display (owned by OLED Gatekeeper Task) */
 esp_err_t oled_init_driver(void);
 
-// Vẽ giao diện trạng thái hệ thống
-void oled_render_dashboard(const DisplayMailbox_t *data);
+/* Render multi-page English dashboard from SystemState_t snapshot */
+void oled_render_state(const SystemState_t *state);
 
 #endif // OLED_SSD1306_H
