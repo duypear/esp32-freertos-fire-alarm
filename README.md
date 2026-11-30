@@ -31,6 +31,12 @@ An ESP32-C3-based fire and hazardous-gas monitoring prototype built with **ESP-I
 
 ## System Diagrams
 
+### UML Use Case Diagram
+![UML Use Case Diagram](images/usecase-diagram.png)
+
+### UML Activity Diagram (Swimlanes & FreeRTOS Multitasking)
+![UML Activity Diagram](images/activity-diagram.png)
+
 ### Hardware Schematic
 ![Hardware schematic](images/hardware-schematic.png)
 
@@ -75,6 +81,8 @@ The emergency-button ISR submits an event using an ISR-safe queue API. The contr
 ```text
 esp32-freertos-fire-alarm/
 ├── images/
+│   ├── usecase-diagram.png
+│   ├── activity-diagram.png
 │   ├── hardware-schematic.png
 │   ├── system-flowchart.png
 │   ├── freertos-timeline-normal.png
