@@ -37,6 +37,9 @@ An ESP32-C3-based fire and hazardous-gas monitoring prototype built with **ESP-I
 ### UML Activity Diagram (Swimlanes & FreeRTOS Multitasking)
 ![UML Activity Diagram](images/activity-diagram.png)
 
+### UML State Machine Diagram (Hierarchical FSM)
+![UML State Machine Diagram](images/fsm-state-diagram.png)
+
 ### Hardware Schematic
 ![Hardware schematic](images/hardware-schematic.png)
 
@@ -45,36 +48,46 @@ An ESP32-C3-based fire and hazardous-gas monitoring prototype built with **ESP-I
 
 ## FreeRTOS Architecture
 
-| Task | Responsibility |
-|---|---|
-| `Task_SensorSampler` | Samples sensors periodically and publishes sensor events |
-| `Task_FireController` | Processes events and manages alarm state |
-| `Task_AlarmActuator` | Controls buzzer and LED patterns |
-| `Task_DisplayOLED` | Updates the OLED dashboard |
+![FreeRTOS System Architecture Map](images/freertos-architecture.png)
 
-The firmware uses three queues:
+| Task | Priority | Responsibility |
+|---|---|---|
+| `Task_Flame_Handler` (`FlameHdlr`) | 6 | Deferred Flame ISR handler (`xFlameSem`), `50 ms` debounce confirm, latches `BIT_FIRE` |
+| `Task_Button_Handler` (`BtnHdlr`) | 5 | Deferred 2-button ISR handler (`TaskNotify`), short / `1.5 s` hold detection & `200 ms` lockout |
+| `Task_SafetyController` (`SafetyCtrl`) | 4 | Multi-sensor fusion FSM (`xHazardEventGroup`), NVS persistence, alarm & display dispatch |
+| `Timer Daemon` (`Tmr Svc`) | 3 | Executes non-blocking software timer callbacks (`xTimerLed`, `xTimerBuzzer`, `xTimerDebounce`) |
+| `Task_Read_MQ135` (`ReadMQ135`) | 2 | Periodic (`200 ms`) MQ-135 ADC sampling, 5-sample moving average & 3 s baseline calibration |
+| `Task_Read_DHT22` (`ReadDHT22`) | 2 | Periodic (`2000 ms`) DHT22 1-Wire reading, 10 s rate-of-rise & 3-strike fault detection |
+| `Task_OLED_Gatekeeper` (`OledGatekp`) | 1 | Exclusive I²C gatekeeper rendering 3 OLED pages (Live, Diagnostics, Event Log) |
 
-- `xSystemEventQueue` — sensor and emergency-button events
-- `xAlarmLevelQueue` — latest alarm level for the actuator task
-- `xDisplayQueue` — latest dashboard data for the OLED task
+The firmware decouples all hardware interfaces through 6 FreeRTOS IPC primitives:
 
-The emergency-button ISR submits an event using an ISR-safe queue API. The controller then handles the event in task context.
+- `xFlameSem` (Binary Semaphore) — deferred Flame GPIO ISR wakeup
+- `TaskNotify` (Bitmask Task Notification) — lightweight 2-button ISR signaling (`BTN1` / `BTN2`)
+- `xMainEventQueue` (Queue, depth 16) — structured sensor and button event pipeline to `SafetyCtrl`
+- `xHazardEventGroup` (Event Group, 6 bits) — multi-sensor fusion flags (`BIT_FIRE`, `BIT_GAS_HIGH`, `BIT_TEMP_HIGH`, `BIT_TEMP_RISE`, `BIT_SENSOR_FAULT`, `BIT_MANUAL_ALARM`)
+- `xStateMutex` (Mutex with priority inheritance) — atomic protection for `SystemState_t` & NVS Flash saves
+- `xOledQueue` (Mailbox, depth 1 via `xQueueOverwrite`) — latest dashboard snapshot for `OledGatekp`
 
 ### FreeRTOS Scheduling Timelines
 
-**Normal operation**
+**Case 1 — Normal periodic operation (`LEVEL_SAFE`)**
 
 ![Normal operation timeline](images/freertos-timeline-normal.png)
 
-**Fire detection**
+**Case 2 — Flame ISR & fire emergency (`LEVEL_FIRE_EMERGENCY`)**
 
 ![Fire detection timeline](images/freertos-timeline-fire.png)
 
-**Emergency button interrupt**
+**Case 3 — Button ISR (Manual alarm & 1.5 s hold reset)**
 
 ![Emergency button ISR timeline](images/freertos-timeline-button-isr.png)
 
-> The timelines are conceptual illustrations. Actual scheduling depends on task priorities, blocking states, interrupt activity, and execution time. `vTaskDelayUntil()` maintains a periodic release schedule but does not guarantee execution at an exact instant when a higher-priority task is ready.
+**Case 4 — Multi-sensor fusion escalation (`LEVEL_WARNING` → `LEVEL_FIRE_EMERGENCY`)**
+
+![Multi-sensor fusion timeline](images/freertos-timeline-fusion.png)
+
+> The timelines are conceptual illustrations following the *FreeRTOS Kernel Book* conventions. Actual scheduling depends on task priorities, blocking states, interrupt activity, and execution time. `vTaskDelayUntil()` maintains a periodic release schedule but does not guarantee execution at an exact instant when a higher-priority task is ready.
 
 ## Project Structure
 
@@ -83,11 +96,16 @@ esp32-freertos-fire-alarm/
 ├── images/
 │   ├── usecase-diagram.png
 │   ├── activity-diagram.png
+│   ├── fsm-state-diagram.png
+│   ├── freertos-architecture.png
 │   ├── hardware-schematic.png
 │   ├── system-flowchart.png
 │   ├── freertos-timeline-normal.png
 │   ├── freertos-timeline-fire.png
-│   └── freertos-timeline-button-isr.png
+│   ├── freertos-timeline-button-isr.png
+│   └── freertos-timeline-fusion.png
+├── slides/
+│   └── ESP32_FreeRTOS_Fire_Alarm_Report_VI.pptx
 ├── fire_alarm-main/
 │   ├── main/
 │   │   ├── include/
@@ -99,6 +117,8 @@ esp32-freertos-fire-alarm/
 │   ├── CMakeLists.txt
 │   ├── README.md
 │   └── BAO_CAO_HE_THONG_BAO_CHAY.md
+├── Smart_Fire_Safety_System_ESP32C3_FreeRTOS.pptx
+├── Smart_Fire_Safety_System_ESP32C3_FreeRTOS.pdf
 └── README.md
 ```
 
