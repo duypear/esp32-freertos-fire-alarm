@@ -279,72 +279,94 @@ static void Task_Button_Handler(void *pvParameters) {
 
     while (1) {
         if (xTaskNotifyWait(0, ULONG_MAX, &notify_bits, portMAX_DELAY) == pdTRUE) {
-            gpio_intr_disable(PIN_BTN_MUTE);
-            gpio_intr_disable(PIN_BTN_MENU);
-            vTaskDelay(pdMS_TO_TICKS(30));  // Initial settle
-
             bool action_taken = false;
 
-            if ((notify_bits & NOTIFY_BIT_BTN_MUTE) && gpio_get_level(PIN_BTN_MUTE) == 0) {
-                bool is_long = measure_long_press(PIN_BTN_MUTE);
+            /* Always prioritize Emergency Button (BTN1 - GPIO 7) over Menu Button */
+            if (notify_bits & NOTIFY_BIT_BTN_MUTE) {
+                gpio_intr_disable(PIN_BTN_MUTE);
+                vTaskDelay(pdMS_TO_TICKS(30));  // Initial settle
 
-                if (is_long) {
-                    /* Long Press BTN1 (>= 1.5s): Reset latched Fire & Manual alarms -> SAFE */
-                    xEventGroupClearBits(xHazardEventGroup, BIT_FIRE | BIT_MANUAL_ALARM);
-                    ESP_LOGI(TAG, "[BTN1 HOLD] Latched alarms RESET -> Returning to SAFE.");
-                    /* If real flame is still physically present, re-trigger immediately */
-                    if (flame_sensor_is_detected()) {
-                        xSemaphoreGive(xFlameSem);
-                    }
-                } else {
-                    /* Short Press BTN1: Trigger latched Manual Fire Alarm (stays ON until hold) */
-                    xEventGroupSetBits(xHazardEventGroup, BIT_MANUAL_ALARM);
-                    ESP_LOGW(TAG, "[BTN1] MANUAL FIRE ALARM TRIGGERED! (Hold BTN1 1.5s to reset)");
-                }
-                action_taken = true;
-            } else if ((notify_bits & NOTIFY_BIT_BTN_MENU) && gpio_get_level(PIN_BTN_MENU) == 0) {
-                bool is_long = measure_long_press(PIN_BTN_MENU);
-                SystemState_t save_copy;
-                bool need_save = false;
+                if (gpio_get_level(PIN_BTN_MUTE) == 0) {
+                    bool is_long = measure_long_press(PIN_BTN_MUTE);
 
-                if (xSemaphoreTake(xStateMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
                     if (is_long) {
-                        /* Context-Aware Long Press BTN2 based on active OLED page */
-                        if (s_sys_state.oled_page == 0) {
-                            /* Page 1 (LIVE): Re-calibrate MQ-135 clean-air baseline (3s) */
-                            s_recal_requested = true;
-                            s_sys_state.calibrating = true;
-                            ESP_LOGI(TAG, "[BTN2 HOLD P1] MQ-135 baseline re-calibration started.");
-                        } else if (s_sys_state.oled_page == 1) {
-                            /* Page 2 (DIAGNOSTIC): Cycle Sensitivity NORM -> HIGH -> LOW */
-                            s_sys_state.sensitivity = (SensitivityMode_t)((s_sys_state.sensitivity + 1) % 3);
-                            save_copy = s_sys_state;
-                            need_save = true;
-                            ESP_LOGI(TAG, "[BTN2 HOLD P2] Sensitivity switched to %d (0=NORM,1=HIGH,2=LOW)",
-                                     (int)s_sys_state.sensitivity);
-                        } else {
-                            /* Page 3 (EVENT LOG): Clear history & reset alert counters */
-                            s_sys_state.fire_count    = 0;
-                            s_sys_state.warning_count = 0;
-                            s_sys_state.log_count     = 0;
-                            memset(s_sys_state.logs, 0, sizeof(s_sys_state.logs));
-                            s_sys_state.max_temp      = s_sys_state.temperature;
-                            s_sys_state.max_gas       = s_sys_state.gas_avg;
-                            save_copy = s_sys_state;
-                            need_save = true;
-                            ESP_LOGI(TAG, "[BTN2 HOLD P3] Event log & counters cleared.");
+                        /* Long Press BTN1 (>= 1.5s): Reset latched Fire & Manual alarms -> SAFE */
+                        xEventGroupClearBits(xHazardEventGroup, BIT_FIRE | BIT_MANUAL_ALARM);
+                        ESP_LOGI(TAG, "[BTN1 HOLD] Latched alarms RESET -> Returning to SAFE.");
+                        /* If real flame is still physically present, re-trigger immediately */
+                        if (flame_sensor_is_detected()) {
+                            xSemaphoreGive(xFlameSem);
                         }
                     } else {
-                        /* Short Press BTN2: Cycle OLED Pages P1 -> P2 -> P3 */
-                        s_sys_state.oled_page = (uint8_t)((s_sys_state.oled_page + 1) % OLED_PAGE_COUNT);
-                        ESP_LOGI(TAG, "[BTN2] Switched to OLED Page %u/3", s_sys_state.oled_page + 1);
+                        /* Short Press BTN1: Trigger latched Manual Fire Alarm (stays ON until hold) */
+                        xEventGroupSetBits(xHazardEventGroup, BIT_MANUAL_ALARM);
+                        ESP_LOGW(TAG, "[BTN1] MANUAL FIRE ALARM TRIGGERED! (Hold BTN1 1.5s to reset)");
                     }
-                    xSemaphoreGive(xStateMutex);
+                    action_taken = true;
                 }
-                if (need_save) {
-                    nvs_save_state(&save_copy);
+            } else if (notify_bits & NOTIFY_BIT_BTN_MENU) {
+                /* Disable only BTN2 so Emergency BTN1 (GPIO 7) remains active during config */
+                gpio_intr_disable(PIN_BTN_MENU);
+                vTaskDelay(pdMS_TO_TICKS(30));  // Initial settle
+
+                if (gpio_get_level(PIN_BTN_MENU) == 0) {
+                    int held_ms = 0;
+                    bool aborted_by_emergency = false;
+                    while (gpio_get_level(PIN_BTN_MENU) == 0 && held_ms < BTN_LONG_PRESS_MS) {
+                        if (gpio_get_level(PIN_BTN_MUTE) == 0) {
+                            aborted_by_emergency = true;
+                            ESP_LOGW(TAG, "[BTN2] Config aborted -> Emergency BTN1 pressed!");
+                            break;
+                        }
+                        vTaskDelay(pdMS_TO_TICKS(50));
+                        held_ms += 50;
+                    }
+
+                    if (!aborted_by_emergency) {
+                        bool is_long = (held_ms >= BTN_LONG_PRESS_MS);
+                        SystemState_t save_copy;
+                        bool need_save = false;
+
+                        if (xSemaphoreTake(xStateMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+                            if (is_long) {
+                                /* Context-Aware Long Press BTN2 based on active OLED page */
+                                if (s_sys_state.oled_page == 0) {
+                                    /* Page 1 (LIVE): Re-calibrate MQ-135 clean-air baseline (3s) */
+                                    s_recal_requested = true;
+                                    s_sys_state.calibrating = true;
+                                    ESP_LOGI(TAG, "[BTN2 HOLD P1] MQ-135 baseline re-calibration started.");
+                                } else if (s_sys_state.oled_page == 1) {
+                                    /* Page 2 (DIAGNOSTIC): Cycle Sensitivity NORM -> HIGH -> LOW */
+                                    s_sys_state.sensitivity = (SensitivityMode_t)((s_sys_state.sensitivity + 1) % 3);
+                                    save_copy = s_sys_state;
+                                    need_save = true;
+                                    ESP_LOGI(TAG, "[BTN2 HOLD P2] Sensitivity switched to %d (0=NORM,1=HIGH,2=LOW)",
+                                             (int)s_sys_state.sensitivity);
+                                } else {
+                                    /* Page 3 (EVENT LOG): Clear history & reset alert counters */
+                                    s_sys_state.fire_count    = 0;
+                                    s_sys_state.warning_count = 0;
+                                    s_sys_state.log_count     = 0;
+                                    memset(s_sys_state.logs, 0, sizeof(s_sys_state.logs));
+                                    s_sys_state.max_temp      = s_sys_state.temperature;
+                                    s_sys_state.max_gas       = s_sys_state.gas_avg;
+                                    save_copy = s_sys_state;
+                                    need_save = true;
+                                    ESP_LOGI(TAG, "[BTN2 HOLD P3] Event log & counters cleared.");
+                                }
+                            } else {
+                                /* Short Press BTN2: Cycle OLED Pages P1 -> P2 -> P3 */
+                                s_sys_state.oled_page = (uint8_t)((s_sys_state.oled_page + 1) % OLED_PAGE_COUNT);
+                                ESP_LOGI(TAG, "[BTN2] Switched to OLED Page %u/3", s_sys_state.oled_page + 1);
+                            }
+                            xSemaphoreGive(xStateMutex);
+                        }
+                        if (need_save) {
+                            nvs_save_state(&save_copy);
+                        }
+                        action_taken = true;
+                    }
                 }
-                action_taken = true;
             }
 
             if (action_taken) {
@@ -352,7 +374,7 @@ static void Task_Button_Handler(void *pvParameters) {
                 xQueueSendToFront(xMainEventQueue, &msg, 0);
             }
 
-            /* Re-enable both button interrupts after lockout timer */
+            /* Re-enable button interrupts after debounce lockout timer */
             xTimerReset(xTimerDebounce, 0);
         }
     }
