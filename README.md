@@ -43,9 +43,6 @@ An ESP32-C3-based fire and hazardous-gas monitoring prototype built with **ESP-I
 ### Hardware Schematic
 ![Hardware schematic](images/hardware-schematic.png)
 
-### System Flowchart
-![System flowchart](images/system-flowchart.png)
-
 ## FreeRTOS Architecture
 
 ![FreeRTOS System Architecture Map](images/freertos-architecture.png)
@@ -99,7 +96,6 @@ esp32-freertos-fire-alarm/
 │   ├── fsm-state-diagram.png
 │   ├── freertos-architecture.png
 │   ├── hardware-schematic.png
-│   ├── system-flowchart.png
 │   ├── freertos-timeline-normal.png
 │   ├── freertos-timeline-fire.png
 │   ├── freertos-timeline-button-isr.png
