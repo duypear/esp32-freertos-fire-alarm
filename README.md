@@ -101,7 +101,8 @@ esp32-freertos-fire-alarm/
 │   ├── freertos-timeline-button-isr.png
 │   └── freertos-timeline-fusion.png
 ├── slides/
-│   └── ESP32_FreeRTOS_Fire_Alarm_Report_VI.pptx
+│   ├── slide-final.pptx
+│   └── slide-final-EN.pptx
 ├── fire_alarm-main/
 │   ├── main/
 │   │   ├── include/
@@ -113,8 +114,6 @@ esp32-freertos-fire-alarm/
 │   ├── CMakeLists.txt
 │   ├── README.md
 │   └── BAO_CAO_HE_THONG_BAO_CHAY.md
-├── Smart_Fire_Safety_System_ESP32C3_FreeRTOS.pptx
-├── Smart_Fire_Safety_System_ESP32C3_FreeRTOS.pdf
 └── README.md
 ```
 
